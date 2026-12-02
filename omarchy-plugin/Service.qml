@@ -95,12 +95,7 @@ Item {
     }
 
     function applyConfig(config) {
-        const bindingsChanged = config.bindings !== root.autoBind;
-        root.autoBind = config.bindings;
-        if (bindingsChanged) {
-            if (root.autoBind) root.checkBinds();
-            else root.dropOwnBinds();
-        }
+        root.setBindings(config.bindings);
         root.previews = config.previews;
         root.highlight = config.highlight;
         root.fadeOpacity = config.fadeOpacity;
@@ -258,10 +253,11 @@ Item {
         }
     }
 
-    // Evaluates alttab-bindings.lua when its "Alt-Tab switcher" binds are missing, again after each config reload.
-    property bool autoBind: true
+    // Evaluates alttab-bindings.lua when its binds are missing; bindings null asks before replacing existing ones.
+    property var bindings: null
     property bool boundByPlugin: false
     property bool bindApplyPending: false
+    property bool bindPromptShown: false
 
     readonly property string bindingsFile: {
         const url = Qt.resolvedUrl("alttab-bindings.lua").toString();
@@ -271,6 +267,22 @@ Item {
     function checkBinds() {
         if (!bindsCheck.running) bindsCheck.running = true;
         else bindsRecheck.restart();
+    }
+
+    function setBindings(value) {
+        if (value === root.bindings) return;
+        root.bindings = value;
+        if (value === false) root.dropOwnBinds();
+        else root.checkBinds();
+    }
+
+    function askReplaceBinds(conflicts) {
+        if (root.bindPromptShown) return;
+        root.bindPromptShown = true;
+        bindsPrompt.command = ["notify-send", "-u", "critical",
+            "-A", "replace=Replace", "-A", "keep=Keep mine", "hyprland-alttab",
+            "Alt-Tab would replace these keybindings: " + conflicts.join(", ") + "."];
+        bindsPrompt.running = true;
     }
 
     function dropOwnBinds() {
@@ -314,16 +326,24 @@ Item {
                 const applied = root.bindApplyPending;
                 root.bindApplyPending = false;
                 if (present) {
-                    if (applied) root.boundByPlugin = true;
+                    if (applied) {
+                        root.boundByPlugin = true;
+                        if (root.bindings === false) root.dropOwnBinds();
+                    }
                     return;
                 }
-                if (!root.autoBind) return;
-                if (!applied && root.bindingsFile && root.bindingsFile.indexOf("]==]") < 0) {
-                    root.bindApplyPending = true;
-                    bindsApply.running = true;
+                if (root.bindings === false) return;
+                if (applied || !root.bindingsFile || root.bindingsFile.indexOf("]==]") >= 0) {
+                    missingBindNotify.running = true;
                     return;
                 }
-                missingBindNotify.running = true;
+                const conflicts = Logic.bindConflicts(binds);
+                if (conflicts.length && root.bindings !== true) {
+                    root.askReplaceBinds(conflicts);
+                    return;
+                }
+                root.bindApplyPending = true;
+                bindsApply.running = true;
             }
         }
     }
@@ -332,6 +352,18 @@ Item {
         id: bindsApply
         command: ["hyprctl", "eval", "dofile([==[" + root.bindingsFile + "]==])"]
         onExited: bindsCheck.running = true
+    }
+
+    Process {
+        id: bindsPrompt
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const action = text.trim();
+                if (action !== "replace" && action !== "keep") return;
+                root.saveConfig("bindings", action === "replace");
+                root.setBindings(action === "replace");
+            }
+        }
     }
 
     Process {

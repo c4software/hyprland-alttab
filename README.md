@@ -47,9 +47,11 @@ file holds the four binds (`ALT`/`SUPER`+`TAB` and their `Shift` variants), the
 configuration files are left untouched; disabling the plugin reloads Hyprland,
 which restores your previous binds.
 
-Note that `ALT+TAB`, `SUPER+TAB` and their `Shift` variants replace Omarchy's
-window-cycling and next/previous workspace binds. To keep your own binds
-instead, set `"bindings": false` in `~/.config/omarchy/alttab.json` (see
+`ALT+TAB`, `SUPER+TAB` and their `Shift` variants are usually already bound
+(Omarchy's window-cycling and next/previous workspace binds). When they are,
+the plugin registers nothing and asks first, with a notification listing the
+binds it would replace: **Replace** saves `"bindings": true` to
+`~/.config/omarchy/alttab.json`, **Keep mine** saves `"bindings": false` (see
 [Configuration](omarchy-plugin/README.md#configuration)).
 
 If you installed an earlier version, your config may already include the file:

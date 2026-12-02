@@ -37,7 +37,7 @@ function defaultModules() {
 
 // Parse ~/.config/omarchy/alttab.json; missing or invalid keys keep defaults.
 function parseConfig(text) {
-    const config = { previews: false, highlight: false, bindings: true, fadeOpacity: 80, fadeDuration: 250, modules: defaultModules() };
+    const config = { previews: false, highlight: false, bindings: null, fadeOpacity: 80, fadeDuration: 250, modules: defaultModules() };
     let data = null;
     try { data = JSON.parse(text); } catch (e) { return config; }
     if (data && typeof data.previews === "boolean") config.previews = data.previews;
@@ -51,6 +51,22 @@ function parseConfig(text) {
         for (const id in config.modules)
             if (typeof data.modules[id] === "boolean") config.modules[id] = data.modules[id];
     return config;
+}
+
+// The binds alttab-bindings.lua sets, by Hyprland modmask (SHIFT 1, ALT 8, SUPER 64).
+const BIND_COMBOS = { 8: "ALT + TAB", 64: "SUPER + TAB", 9: "ALT + SHIFT + TAB", 65: "SUPER + SHIFT + TAB" };
+
+// Existing binds (from `hyprctl -j binds`) that alttab-bindings.lua would replace.
+function bindConflicts(binds) {
+    const out = [];
+    for (const b of binds || []) {
+        if (!b || b.submap || String(b.key).toUpperCase() !== "TAB") continue;
+        const description = String(b.description || "");
+        if (description.indexOf("Alt-Tab switcher") === 0) continue;
+        const combo = BIND_COMBOS[b.modmask];
+        if (combo) out.push(description ? combo + " (" + description + ")" : combo);
+    }
+    return out;
 }
 
 // Workspace names are free-form. Plugins that give every monitor its own set
