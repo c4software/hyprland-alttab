@@ -257,6 +257,7 @@ Item {
     property var bindings: null
     property bool boundByPlugin: false
     property bool bindApplyPending: false
+    property bool bindApplyRaced: false
     property bool bindPromptShown: false
 
     readonly property string bindingsFile: {
@@ -308,7 +309,7 @@ Item {
         function onRawEvent(event) {
             if (event.name !== "configreloaded") return;
             root.boundByPlugin = false;
-            root.bindApplyPending = bindsApply.running;
+            root.bindApplyRaced = root.bindApplyPending;
             bindsRecheck.restart();
         }
     }
@@ -331,7 +332,9 @@ Item {
                 try { binds = JSON.parse(text); } catch (e) { return; }
                 const present = binds.some(b => b.description === "Alt-Tab switcher");
                 const applied = root.bindApplyPending;
+                const raced = root.bindApplyRaced;
                 root.bindApplyPending = false;
+                root.bindApplyRaced = false;
                 if (present) {
                     if (applied) {
                         root.boundByPlugin = true;
@@ -340,7 +343,7 @@ Item {
                     return;
                 }
                 if (root.bindings === false) return;
-                if (applied || !root.bindingsFile || root.bindingsFile.indexOf("]==]") >= 0) {
+                if ((applied && !raced) || !root.bindingsFile || root.bindingsFile.indexOf("]==]") >= 0) {
                     missingBindNotify.running = true;
                     return;
                 }
