@@ -56,15 +56,18 @@ function parseConfig(text) {
 // The binds alttab-bindings.lua sets, by Hyprland modmask (SHIFT 1, ALT 8, SUPER 64).
 const BIND_COMBOS = { 8: "ALT + TAB", 64: "SUPER + TAB", 9: "ALT + SHIFT + TAB", 65: "SUPER + SHIFT + TAB" };
 
-// Existing binds (from `hyprctl -j binds`) that alttab-bindings.lua would replace.
+// Existing binds (from `hyprctl -j binds`) that alttab-bindings.lua would remove:
+// `hl.unbind` drops a chord from every submap, not only the global one.
 function bindConflicts(binds) {
     const out = [];
     for (const b of binds || []) {
-        if (!b || b.submap || String(b.key).toUpperCase() !== "TAB") continue;
+        if (!b || String(b.key).toUpperCase() !== "TAB") continue;
         const description = String(b.description || "");
         if (description.indexOf("Alt-Tab switcher") === 0) continue;
         const combo = BIND_COMBOS[b.modmask];
-        if (combo) out.push(description ? combo + " (" + description + ")" : combo);
+        if (!combo) continue;
+        const where = b.submap ? combo + " in submap " + b.submap : combo;
+        out.push(description ? where + " (" + description + ")" : where);
     }
     return out;
 }

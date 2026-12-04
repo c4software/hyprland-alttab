@@ -50,7 +50,8 @@ which restores your previous binds.
 `ALT+TAB`, `SUPER+TAB` and their `Shift` variants are usually already bound
 (Omarchy's window-cycling and next/previous workspace binds). When they are,
 the plugin registers nothing and asks first, with a notification listing the
-binds it would replace: **Replace** saves `"bindings": true` to
+binds it would replace, in every submap (Hyprland's unbind removes a chord
+from all of them): **Replace** saves `"bindings": true` to
 `~/.config/omarchy/alttab.json`, **Keep mine** saves `"bindings": false` (see
 [Configuration](omarchy-plugin/README.md#configuration)).
 
