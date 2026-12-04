@@ -46,9 +46,10 @@ The plugin evaluates [`alttab-bindings.lua`](alttab-bindings.lua) through
 `hyprctl eval` when its `"Alt-Tab switcher"` binds are missing: at startup and
 after each `configreloaded` event, since evaluated binds don't survive a
 reload. If any of its four key combinations is already bound and `bindings`
-isn't set, it registers nothing and asks once per session, through a
-notification listing those binds, whether to replace them; the answer is saved
-as `bindings`. Disabling the plugin (or setting `"bindings": false`) runs
+doesn't already approve them, it registers nothing and asks, through a
+notification listing those binds, whether to replace them. Replacing saves that
+exact list as `bindings`; if the binds it would replace change later, it asks
+again. Keeping them saves `false`. Disabling the plugin (or setting `"bindings": false`) runs
 `hyprctl reload` to restore the binds from your config. If the binds still
 can't be found after evaluating the file, it shows a notification (clicking it
 opens this README). The shortcut shows up in `hyprctl globalshortcuts`.
@@ -77,8 +78,9 @@ Optional `~/.config/omarchy/alttab.json`, picked up live:
 - `previews` (default `false`): `true` shows window previews instead of app
   icons; `false` (or deleting the file) goes back to icons. Pressing `P`
   while the overlay is open toggles it and saves the choice to this file.
-- `bindings` (unset by default: ask before replacing existing binds): `true`
-  replaces them without asking, `false` stops the plugin from registering
+- `bindings` (unset by default: ask before replacing existing binds): the
+  list of binds already approved for replacement (written by the
+  notification), or `false`, which stops the plugin from registering
   `alttab-bindings.lua`, for those who bind `hl.dsp.global("omarchy-alttab:next")`
   and `hl.dsp.global("omarchy-alttab:prev")` themselves (also define the
   `alttab` submap with an `ESCAPE` exit, the overlay enters it while open).

@@ -41,7 +41,8 @@ function parseConfig(text) {
     let data = null;
     try { data = JSON.parse(text); } catch (e) { return config; }
     if (data && typeof data.previews === "boolean") config.previews = data.previews;
-    if (data && typeof data.bindings === "boolean") config.bindings = data.bindings;
+    if (data && data.bindings === false) config.bindings = false;
+    if (data && Array.isArray(data.bindings)) config.bindings = data.bindings.map(String);
     if (data && typeof data.highlight === "boolean") config.highlight = data.highlight;
     if (data && typeof data.fadeOpacity === "number" && isFinite(data.fadeOpacity))
         config.fadeOpacity = Math.max(10, Math.min(100, Math.round(data.fadeOpacity)));
@@ -70,6 +71,12 @@ function bindConflicts(binds) {
         out.push(description ? where + " (" + description + ")" : where);
     }
     return out;
+}
+
+// Whether the conflict list the user approved covers every current conflict.
+function bindsApproved(bindings, conflicts) {
+    if (!Array.isArray(bindings)) return !conflicts.length;
+    return conflicts.every(c => bindings.indexOf(c) >= 0);
 }
 
 // Workspace names are free-form. Plugins that give every monitor its own set

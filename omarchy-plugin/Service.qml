@@ -258,7 +258,8 @@ Item {
     property bool boundByPlugin: false
     property bool bindApplyPending: false
     property bool bindApplyRaced: false
-    property bool bindPromptShown: false
+    property string bindPromptConflicts: ""
+    property var bindPromptPending: []
 
     readonly property string bindingsFile: {
         const url = Qt.resolvedUrl("alttab-bindings.lua").toString();
@@ -271,15 +272,17 @@ Item {
     }
 
     function setBindings(value) {
-        if (value === root.bindings) return;
+        if (JSON.stringify(value) === JSON.stringify(root.bindings)) return;
         root.bindings = value;
         if (value === false) root.dropOwnBinds();
         else root.checkBinds();
     }
 
     function askReplaceBinds(conflicts) {
-        if (root.bindPromptShown) return;
-        root.bindPromptShown = true;
+        const key = JSON.stringify(conflicts);
+        if (key === root.bindPromptConflicts || bindsPrompt.running) return;
+        root.bindPromptConflicts = key;
+        root.bindPromptPending = conflicts;
         bindsPrompt.command = ["notify-send", "-u", "critical",
             "-A", "replace=Replace", "-A", "keep=Keep mine", "hyprland-alttab",
             "Alt-Tab would replace these keybindings: " + conflicts.join(", ") + "."];
@@ -348,7 +351,7 @@ Item {
                     return;
                 }
                 const conflicts = Logic.bindConflicts(binds);
-                if (conflicts.length && root.bindings !== true) {
+                if (!Logic.bindsApproved(root.bindings, conflicts)) {
                     root.askReplaceBinds(conflicts);
                     return;
                 }
@@ -370,8 +373,9 @@ Item {
             onStreamFinished: {
                 const action = text.trim();
                 if (action !== "replace" && action !== "keep") return;
-                root.saveConfig("bindings", action === "replace");
-                root.setBindings(action === "replace");
+                const value = action === "replace" ? root.bindPromptPending : false;
+                root.saveConfig("bindings", value);
+                root.setBindings(value);
             }
         }
     }
