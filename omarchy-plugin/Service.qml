@@ -308,12 +308,19 @@ Item {
         function onRawEvent(event) {
             if (event.name !== "configreloaded") return;
             root.boundByPlugin = false;
-            root.bindApplyPending = false;
+            root.bindApplyPending = bindsApply.running;
             bindsRecheck.restart();
         }
     }
 
-    Component.onDestruction: root.dropOwnBinds()
+    // An apply may land after teardown: drop the binds once it has settled.
+    Component.onDestruction: {
+        if (root.bindApplyPending)
+            Quickshell.execDetached(["sh", "-c",
+                "sleep 1; hyprctl -j binds | grep -q '\"Alt-Tab switcher\"' && hyprctl reload"]);
+        else
+            root.dropOwnBinds();
+    }
 
     Process {
         id: bindsCheck
