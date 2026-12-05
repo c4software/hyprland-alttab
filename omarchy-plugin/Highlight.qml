@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import qs.Commons
+import qs.Commons as Commons
 import "logic.js" as Logic
 
 // While the switcher is open: selected window tagged "alttab-selected", the others
@@ -120,7 +121,7 @@ Item {
     }
 
     readonly property string accentHex: {
-        const hex = String(Color.accent).replace("#", "").slice(-6);
+        const hex = String(Commons.Color.accent).replace("#", "").slice(-6);
         return /^[0-9a-fA-F]{6}$/.test(hex) ? hex : "ffffff";
     }
 

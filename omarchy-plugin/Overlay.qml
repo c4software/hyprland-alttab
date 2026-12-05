@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
 import "logic.js" as Logic
 
 PanelWindow {
@@ -80,8 +81,8 @@ PanelWindow {
     Rectangle {
         id: content
         anchors.fill: parent
-        color: Color.background
-        border.color: Color.accent
+        color: Commons.Color.background
+        border.color: Commons.Color.accent
         border.width: 2
         radius: 16
         opacity: panel.revealed ? 1 : 0
@@ -207,7 +208,7 @@ PanelWindow {
                             visible: index > 0
                             width: 1
                             height: wsCol.height
-                            color: Qt.alpha(Color.foreground, 0.2)
+                            color: Qt.alpha(Commons.Color.foreground, 0.2)
                             anchors.verticalCenter: parent.verticalCenter
                         }
 
@@ -221,7 +222,7 @@ PanelWindow {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: Logic.shortWorkspaceName(modelData.name)
                                 textFormat: Text.PlainText
-                                color: Qt.alpha(Color.foreground, 0.5)
+                                color: Qt.alpha(Commons.Color.foreground, 0.5)
                                 font.pixelSize: 11
                                 bottomPadding: 4
                                 // A name that is neither numbered nor
@@ -254,11 +255,11 @@ PanelWindow {
                                         height: service.previews ? thumb.height + caption.height + 26 : thumb.height + 20
                                         radius: 12
                                         color: isSelected
-                                            ? Qt.alpha(Color.accent, frameHover.hovered ? 0.4 : 0.25)
+                                            ? Qt.alpha(Commons.Color.accent, frameHover.hovered ? 0.4 : 0.25)
                                             : "transparent"
                                         opacity: modelData.hidden ? 0.75 : 1.0
                                         border.width: modelData.hidden ? 1 : 0
-                                        border.color: Qt.alpha(Color.accent, 0.45)
+                                        border.color: Qt.alpha(Commons.Color.accent, 0.45)
 
                                         // Still frame of the window; the app icon stands in
                                         // until it arrives or when capture is unavailable.
@@ -269,7 +270,7 @@ PanelWindow {
                                             width: service.previews ? Logic.tileWidth(frame.modelData, service.thumbHeight) : service.thumbHeight
                                             height: service.thumbHeight
                                             radius: 6
-                                            color: service.previews ? Qt.alpha(Color.foreground, 0.06) : "transparent"
+                                            color: service.previews ? Qt.alpha(Commons.Color.foreground, 0.06) : "transparent"
                                             clip: true
 
                                             /** Created once the overlay is mapped, the software backend never captures before. */
@@ -322,13 +323,13 @@ PanelWindow {
                                                 height: icon.size
                                                 radius: icon.size / 4
                                                 visible: !icon.visible
-                                                color: Qt.alpha(Color.accent, 0.3)
+                                                color: Qt.alpha(Commons.Color.accent, 0.3)
 
                                                 Text {
                                                     anchors.centerIn: parent
                                                     text: (frame.modelData.cls || "?").charAt(0).toUpperCase()
                                                     textFormat: Text.PlainText
-                                                    color: Color.foreground
+                                                    color: Commons.Color.foreground
                                                     font.pixelSize: Math.round(icon.size / 2)
                                                     font.bold: true
                                                 }
@@ -344,7 +345,7 @@ PanelWindow {
                                             radius: 7
                                             color: "#e5484d"
                                             border.width: 2
-                                            border.color: Color.background
+                                            border.color: Commons.Color.background
                                         }
 
                                         Text {
@@ -356,7 +357,7 @@ PanelWindow {
                                             visible: service.previews
                                             text: frame.modelData.title
                                             textFormat: Text.PlainText
-                                            color: frame.isSelected ? Color.foreground : Qt.alpha(Color.foreground, 0.65)
+                                            color: frame.isSelected ? Commons.Color.foreground : Qt.alpha(Commons.Color.foreground, 0.65)
                                             font.pixelSize: 11
                                             elide: Text.ElideRight
                                             horizontalAlignment: Text.AlignHCenter
@@ -397,7 +398,7 @@ PanelWindow {
                     return cur ? cur.cls + "  —  " + cur.title : "";
                 }
                 textFormat: Text.PlainText
-                color: Color.foreground
+                color: Commons.Color.foreground
                 elide: Text.ElideRight
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
