@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import qs.Commons
+import "logic.js" as Logic
 
 // While the switcher is open: selected window tagged "alttab-selected", the others
 // "alttab-dim" (window rules style them), and the shown workspace follows the selection.
@@ -41,7 +42,7 @@ Item {
     }
 
     function tagStatement(addr, tag) {
-        if (!/^0x[0-9a-fA-F]+$/.test(String(addr))) return "";
+        if (!Logic.isWindowAddr(addr)) return "";
         return 'hl.dispatch(hl.dsp.window.tag({ window = "address:' + addr + '", tag = "' + tag + '" }))';
     }
 
@@ -64,7 +65,7 @@ Item {
 
     function followWorkspace() {
         const entry = open && enabled && followReady ? service.flat[service.selected] : null;
-        if (!entry || entry.ws <= 0 || entry.ws === shownWs || entry.mon !== originMon) return;
+        if (!entry || !Number.isInteger(entry.ws) || entry.ws <= 0 || entry.ws === shownWs || entry.mon !== originMon) return;
         Hyprland.dispatch('hl.dsp.focus({ workspace = "' + entry.ws + '" })');
         shownWs = entry.ws;
     }
@@ -142,7 +143,7 @@ Item {
         function onRawEvent(event) {
             if (event.name !== "configreloaded") return;
             // The reload reapplied the user's fadeSwitch.
-            if (root.fadeSwitchOn) fadeStateFile.setText("");
+            if (root.fadeSwitchOn && fadeStateFile.path) fadeStateFile.setText("");
             root.fadeSwitchOn = false;
             root.fadeSwitchKnown = false;
             fadeSwitchRead.running = true;
@@ -157,6 +158,7 @@ Item {
             onStreamFinished: {
                 let clients = [];
                 try { clients = JSON.parse(text); } catch (e) { return; }
+                if (!Array.isArray(clients)) return;
                 const batch = [];
                 for (const c of clients)
                     for (const t of c.tags || [])
@@ -174,7 +176,11 @@ Item {
     // Exists while the plugin has fadeSwitch on, so a restart after a crash turns it back off.
     FileView {
         id: fadeStateFile
-        path: Quickshell.env("XDG_RUNTIME_DIR") + "/omarchy-alttab-fadeswitch"
+        path: {
+            const runtime = Quickshell.env("XDG_RUNTIME_DIR");
+            const instance = Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE");
+            return runtime && instance ? runtime + "/hypr/" + instance + "/omarchy-alttab-fadeswitch" : "";
+        }
         printErrors: false
         onLoaded: {
             if (text().trim() === "") {
@@ -207,12 +213,12 @@ Item {
     function setFadeSwitch(on) {
         if (on) {
             if (fadeSwitchOn || !fadeSwitchKnown || fadeSwitchUserOn || fadeDuration <= 0) return;
-            fadeStateFile.setText("1");
+            if (fadeStateFile.path) fadeStateFile.setText("1");
             fadeSwitchOn = true;
             hyprBatch(['hl.animation({ leaf = "fadeSwitch", enabled = true, speed = ' + (fadeDuration / 100).toFixed(2) + ', bezier = "quick" })']);
         } else {
             if (!fadeSwitchOn) return;
-            fadeStateFile.setText("");
+            if (fadeStateFile.path) fadeStateFile.setText("");
             fadeSwitchOn = false;
             hyprBatch(['hl.animation({ leaf = "fadeSwitch", enabled = false })']);
         }
@@ -225,4 +231,14 @@ Item {
     }
 
     Component.onCompleted: staleTagsProc.running = true
+
+    // Disabled or reloaded mid-switch: drop the tags and give the user's fadeSwitch back.
+    Component.onDestruction: {
+        const batch = [];
+        if (highlightedAddr) batch.push(tagStatement(highlightedAddr, "-alttab-selected"));
+        for (const a in dimmedAddrs) batch.push(tagStatement(a, "-alttab-dim"));
+        if (fadeSwitchOn) batch.push('hl.animation({ leaf = "fadeSwitch", enabled = false })');
+        hyprBatch(batch);
+        if (fadeSwitchOn && fadeStateFile.path) fadeStateFile.setText("");
+    }
 }

@@ -8,7 +8,6 @@
   "kinds": [
     "service"
   ],
-  "keepLoaded": true,
   "entryPoints": {
     "service": "omarchy-plugin/Service.qml"
   }

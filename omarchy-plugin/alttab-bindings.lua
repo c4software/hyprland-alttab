@@ -1,19 +1,19 @@
--- hyprland-alttab — bindings evaluated by the plugin (`hyprctl eval`) when
--- missing, or included from the Hyprland Lua config. Hyprland ≥ 0.56.
+-- hyprland-alttab — all of the plugin's bindings, replacing whatever holds these
+-- chords, for an include from the Hyprland Lua config. Hyprland ≥ 0.56.
 
 -- The "Alt-Tab switcher" description acts as a sentinel: the plugin checks
 -- for it in `hyprctl binds` to detect that the binding is installed.
 hl.unbind("ALT + TAB")
-o.bind("ALT + TAB", "Alt-Tab switcher", hl.dsp.global("omarchy-alttab:next"), { repeating = true })
+hl.bind("ALT + TAB", hl.dsp.global("omarchy-alttab:next"), { repeating = true, description = "Alt-Tab switcher" })
 
 hl.unbind("SUPER + TAB")
-o.bind("SUPER + TAB", "Alt-Tab switcher", hl.dsp.global("omarchy-alttab:next"), { repeating = true })
+hl.bind("SUPER + TAB", hl.dsp.global("omarchy-alttab:next"), { repeating = true, description = "Alt-Tab switcher" })
 
 hl.unbind("ALT + SHIFT + TAB")
-o.bind("ALT + SHIFT + TAB", "Alt-Tab switcher (reverse)", hl.dsp.global("omarchy-alttab:prev"), { repeating = true })
+hl.bind("ALT + SHIFT + TAB", hl.dsp.global("omarchy-alttab:prev"), { repeating = true, description = "Alt-Tab switcher (reverse)" })
 
 hl.unbind("SUPER + SHIFT + TAB")
-o.bind("SUPER + SHIFT + TAB", "Alt-Tab switcher (reverse)", hl.dsp.global("omarchy-alttab:prev"), { repeating = true })
+hl.bind("SUPER + SHIFT + TAB", hl.dsp.global("omarchy-alttab:prev"), { repeating = true, description = "Alt-Tab switcher (reverse)" })
 
 -- Entered while the overlay is open so compositor binds (e.g. SUPER + P) don't
 -- swallow the overlay's keys. Escape stays a way out if the shell dies mid-switch.

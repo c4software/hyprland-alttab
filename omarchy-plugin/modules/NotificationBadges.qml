@@ -5,17 +5,20 @@ import Quickshell.Hyprland
 import "notifications.js" as Notifications
 
 // Unread-notification badges, read from the files omarchy-shell's notification
-// service keeps (on-screen toasts and history). Loaded only when enabled.
+// service keeps (live.json for on-screen toasts, history.json). Loaded only when enabled.
 Item {
     id: module
 
     // Address -> true for the windows to badge, recomputed by refresh().
     property var badges: ({})
 
-    readonly property string stateDir: Quickshell.env("HOME") + "/.local/state/omarchy/notifications"
+    readonly property string stateDir: Quickshell.env("HOME") ? Quickshell.env("HOME") + "/.local/state/omarchy/notifications" : ""
     readonly property real since: Date.now()
-    property var lastSeen: ({})
+    property var lastSeen: Object.create(null)
+    property string liveText: ""
+    property string historyText: ""
     property string activeClass: ""
+    property bool activeClassKnown: false
     property var pendingFlat: []
 
     // A class counts as seen both when it gains and when it loses focus.
@@ -31,24 +34,55 @@ Item {
             const comma = data.indexOf(",");
             module.markSeen(module.activeClass);
             module.activeClass = comma >= 0 ? data.slice(0, comma) : data;
+            module.activeClassKnown = true;
             module.markSeen(module.activeClass);
         }
     }
 
+    // Reread on each opening; badges follow whichever file loads last.
     function refresh(flat) {
+        if (!activeClassKnown) {
+            const focused = flat.find(e => e.fhid === 0);
+            if (focused) activeClass = focused.cls;
+            activeClassKnown = true;
+        }
         markSeen(activeClass);
         pendingFlat = flat;
-        reader.running = true;
+        liveFile.reload();
+        historyFile.reload();
     }
 
-    Process {
-        id: reader
-        command: ["sh", "-c",
-            'find "$1" -maxdepth 2 -name "*.json" -exec sh -c \'for f; do cat "$f"; echo; done\' sh {} + 2>/dev/null',
-            "sh", module.stateDir]
-        stdout: StdioCollector {
-            onStreamFinished: module.badges = Notifications.unreadAddrs(
-                Notifications.parseNotifications(text), module.pendingFlat, module.lastSeen, module.since)
+    function recompute() {
+        module.badges = Notifications.unreadAddrs(
+            Notifications.parseNotifications([module.liveText, module.historyText]),
+            module.pendingFlat, module.lastSeen, module.since);
+    }
+
+    FileView {
+        id: liveFile
+        path: module.stateDir ? module.stateDir + "/live.json" : ""
+        printErrors: false
+        onLoaded: {
+            module.liveText = text();
+            module.recompute();
+        }
+        onLoadFailed: {
+            module.liveText = "";
+            module.recompute();
+        }
+    }
+
+    FileView {
+        id: historyFile
+        path: module.stateDir ? module.stateDir + "/history.json" : ""
+        printErrors: false
+        onLoaded: {
+            module.historyText = text();
+            module.recompute();
+        }
+        onLoadFailed: {
+            module.historyText = "";
+            module.recompute();
         }
     }
 }

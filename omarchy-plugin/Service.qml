@@ -34,7 +34,6 @@ Item {
 
     IconResolver {
         id: iconResolver
-        shell: root.shell
     }
 
     // Window previews: tile height for the current opening (shrunk so the row
@@ -50,11 +49,22 @@ Item {
         id: configFile
         path: Quickshell.env("HOME") + "/.config/omarchy/alttab.json"
         watchChanges: true
+        atomicWrites: true
         printErrors: false
-        onLoaded: root.applyConfig(Logic.parseConfig(text()))
+        onLoaded: {
+            root.configWritable = Logic.isConfigObject(text());
+            root.applyConfig(Logic.parseConfig(text()));
+        }
         onFileChanged: reload()
-        onLoadFailed: root.applyConfig(Logic.parseConfig(""))
+        onLoadFailed: error => {
+            root.configWritable = error === FileViewError.FileNotFound;
+            root.applyConfig(Logic.parseConfig(""));
+        }
     }
+
+    // False while alttab.json holds something other than a JSON object: saving would destroy the user's edits.
+    property bool configWritable: false
+    property bool configLoaded: false
 
     // Optional modules, each loaded only when enabled in alttab.json. A module
     // may define refresh(flat), called when the overlay opens, and expose
@@ -95,7 +105,10 @@ Item {
     }
 
     function applyConfig(config) {
+        const first = !root.configLoaded;
+        root.configLoaded = true;
         root.setBindings(config.bindings);
+        if (first) root.checkBinds();
         root.previews = config.previews;
         root.highlight = config.highlight;
         root.fadeOpacity = config.fadeOpacity;
@@ -105,8 +118,11 @@ Item {
 
     // Write one key to alttab.json, keeping the others.
     function saveConfig(key, value) {
+        if (!root.configWritable) return;
+        const raw = String(configFile.text() || "").trim();
         let data = {};
-        try { data = JSON.parse(configFile.text()) || {}; } catch (e) {}
+        try { data = raw ? JSON.parse(raw) : {}; } catch (e) { return; }
+        if (!data || typeof data !== "object" || Array.isArray(data)) return;
         data[key] = value;
         configFile.setText(JSON.stringify(data, null, 2) + "\n");
     }
@@ -127,7 +143,7 @@ Item {
     // Close the selected window and drop it from the list; the overlay stays open.
     function closeSelected() {
         const entry = flat[selected];
-        if (!entry) return;
+        if (!entry || !Logic.isWindowAddr(entry.addr)) return;
         Hyprland.dispatch('hl.dsp.window.close({ window = "address:' + entry.addr + '" })');
         highlighter.windowClosed(entry.addr);
         const groups = Logic.removeEntry(root.groups, entry.addr);
@@ -137,9 +153,9 @@ Item {
             return;
         }
         root.fitThumbs(remaining, groups.length);
+        root.selected = Math.min(root.selected, remaining.length - 1);
         root.groups = groups;
         root.flat = remaining;
-        root.selected = Math.min(root.selected, remaining.length - 1);
     }
 
     function refreshToplevels() {
@@ -172,12 +188,21 @@ Item {
     function prev() { if (flat.length) selected = (selected + flat.length - 1) % flat.length }
 
     property bool pendingReverseOpen: false
+    property int pendingSteps: 0
 
     function requestOpen(reverse) {
+        if (clientsProc.running) {
+            root.pendingSteps += reverse ? -1 : 1;
+            return;
+        }
+        if (focusTimer.running) {
+            focusTimer.stop();
+            root.focusPending();
+        }
         root.pendingReverseOpen = !!reverse;
+        root.pendingSteps = 0;
         highlighter.beforeOpen();
         if (root.previews) Hyprland.refreshToplevels();
-        if (root.shell && root.shell.appLibrary) root.shell.appLibrary.refreshIcons();
         clientsProc.running = true;
     }
 
@@ -207,16 +232,20 @@ Item {
     Timer {
         id: focusTimer
         interval: 100
-        onTriggered: {
-            if (!root.pendingAddr) {
+        onTriggered: root.focusPending()
+    }
+
+    function focusPending() {
+        if (!root.pendingAddr) {
+            if (root.pendingWs > 0)
                 Hyprland.dispatch('hl.dsp.focus({ workspace = "' + root.pendingWs + '" })');
-                return;
-            }
-            if (root.pendingGroupIdx)
-                Hyprland.dispatch('hl.dsp.group.active({ window = "address:' + root.pendingAddr + '", index = ' + root.pendingGroupIdx + ' })');
-            Hyprland.dispatch('hl.dsp.focus({ window = "address:' + root.pendingAddr + '" })');
-            Hyprland.dispatch('hl.dsp.window.bring_to_top()');
+            return;
         }
+        if (!Logic.isWindowAddr(root.pendingAddr)) return;
+        if (root.pendingGroupIdx)
+            Hyprland.dispatch('hl.dsp.group.active({ window = "address:' + root.pendingAddr + '", index = ' + root.pendingGroupIdx + ' })');
+        Hyprland.dispatch('hl.dsp.focus({ window = "address:' + root.pendingAddr + '" })');
+        Hyprland.dispatch('hl.dsp.window.bring_to_top()');
     }
 
     // One shortcut serves ALT+Tab and SUPER+Tab. While the overlay is open the
@@ -253,13 +282,10 @@ Item {
         }
     }
 
-    // Evaluates alttab-bindings.lua when its binds are missing; bindings null asks before replacing existing ones.
+    // The keybindings come from alttab-bindings.lua, included by the user's Hyprland config; the plugin never binds or unbinds.
     property var bindings: null
-    property bool boundByPlugin: false
-    property bool bindApplyPending: false
-    property bool bindApplyRaced: false
-    property string bindPromptConflicts: ""
-    property var bindPromptPending: []
+    property bool bindSetupNoticed: false
+    property bool bindStartupDone: false
 
     readonly property string bindingsFile: {
         const url = Qt.resolvedUrl("alttab-bindings.lua").toString();
@@ -267,38 +293,44 @@ Item {
     }
 
     function checkBinds() {
+        if (!root.bindStartupDone || !root.configLoaded || root.bindings === false || root.bindSetupNoticed) return;
         if (!bindsCheck.running) bindsCheck.running = true;
         else bindsRecheck.restart();
     }
 
     function setBindings(value) {
-        if (JSON.stringify(value) === JSON.stringify(root.bindings)) return;
+        if (value === root.bindings) return;
         root.bindings = value;
-        if (value === false) root.dropOwnBinds();
-        else root.checkBinds();
+        root.checkBinds();
     }
 
-    function askReplaceBinds(conflicts) {
-        const key = JSON.stringify(conflicts);
-        if (key === root.bindPromptConflicts || bindsPrompt.running) return;
-        root.bindPromptConflicts = key;
-        root.bindPromptPending = conflicts;
-        bindsPrompt.command = ["notify-send", "-u", "critical",
-            "-A", "replace=Replace", "-A", "keep=Keep mine", "hyprland-alttab",
-            "Alt-Tab would replace these keybindings: " + conflicts.join(", ") + "."];
-        bindsPrompt.running = true;
+    function noticeBindSetup() {
+        if (root.bindSetupNoticed || root.bindings === false) return;
+        root.bindSetupNoticed = true;
+        const line = Logic.includeLine(root.bindingsFile, Quickshell.env("HOME"));
+        const args = line
+            ? ["-A", "copy=Copy include line", "-A", "readme=Open README", "hyprland-alttab",
+               "The Alt-Tab keybindings are not set up. Add the copied line at the end of "
+               + "~/.config/hypr/hyprland.lua, then reload Hyprland."]
+            : ["-A", "readme=Open README", "hyprland-alttab",
+               "The Alt-Tab keybindings are not set up. See the README."];
+        Quickshell.execDetached(["sh", "-c",
+            'line=$1; shift; action=$(notify-send -u critical "$@"); ' +
+            'case "$action" in ' +
+            'copy) printf "%s\\n" "$line" | wl-copy ;; ' +
+            'readme) xdg-open "https://github.com/c4software/hyprland-alttab/blob/main/omarchy-plugin/README.md#keybindings" ;; ' +
+            'esac',
+            "sh", line].concat(args));
     }
 
-    function dropOwnBinds() {
-        if (!root.boundByPlugin) return;
-        root.boundByPlugin = false;
-        Quickshell.execDetached(["hyprctl", "reload"]);
-    }
-
+    // Leaves the shell's notification service time to start before the first check.
     Timer {
         interval: 3000
         running: true
-        onTriggered: root.checkBinds()
+        onTriggered: {
+            root.bindStartupDone = true;
+            root.checkBinds();
+        }
     }
 
     Timer {
@@ -310,20 +342,8 @@ Item {
     Connections {
         target: Hyprland
         function onRawEvent(event) {
-            if (event.name !== "configreloaded") return;
-            root.boundByPlugin = false;
-            root.bindApplyRaced = root.bindApplyPending;
-            bindsRecheck.restart();
+            if (event.name === "configreloaded") bindsRecheck.restart();
         }
-    }
-
-    // An apply may land after teardown: drop the binds once it has settled.
-    Component.onDestruction: {
-        if (root.bindApplyPending)
-            Quickshell.execDetached(["sh", "-c",
-                "sleep 1; hyprctl -j binds | grep -q '\"Alt-Tab switcher\"' && hyprctl reload"]);
-        else
-            root.dropOwnBinds();
     }
 
     Process {
@@ -333,60 +353,9 @@ Item {
             onStreamFinished: {
                 let binds = [];
                 try { binds = JSON.parse(text); } catch (e) { return; }
-                const present = binds.some(b => b.description === "Alt-Tab switcher");
-                const applied = root.bindApplyPending;
-                const raced = root.bindApplyRaced;
-                root.bindApplyPending = false;
-                root.bindApplyRaced = false;
-                if (present) {
-                    if (applied) {
-                        root.boundByPlugin = true;
-                        if (root.bindings === false) root.dropOwnBinds();
-                    }
-                    return;
-                }
-                if (root.bindings === false) return;
-                if ((applied && !raced) || !root.bindingsFile || root.bindingsFile.indexOf("]==]") >= 0) {
-                    missingBindNotify.running = true;
-                    return;
-                }
-                const conflicts = Logic.bindConflicts(binds);
-                if (!Logic.bindsApproved(root.bindings, conflicts)) {
-                    root.askReplaceBinds(conflicts);
-                    return;
-                }
-                root.bindApplyPending = true;
-                bindsApply.running = true;
+                if (!Logic.ownBindsPresent(binds)) root.noticeBindSetup();
             }
         }
-    }
-
-    Process {
-        id: bindsApply
-        command: ["hyprctl", "eval", "dofile([==[" + root.bindingsFile + "]==])"]
-        onExited: bindsCheck.running = true
-    }
-
-    Process {
-        id: bindsPrompt
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const action = text.trim();
-                if (action !== "replace" && action !== "keep") return;
-                const value = action === "replace" ? root.bindPromptPending : false;
-                root.saveConfig("bindings", value);
-                root.setBindings(value);
-            }
-        }
-    }
-
-    Process {
-        id: missingBindNotify
-        command: ["sh", "-c",
-            'action=$(notify-send -u critical -A default="Open README" "hyprland-alttab" ' +
-            '"Could not register the Alt-Tab keybindings. See the README."); ' +
-            '[ "$action" = "default" ] && xdg-open ' +
-            '"https://github.com/c4software/hyprland-alttab/blob/main/omarchy-plugin/README.md"']
     }
 
     Process {
@@ -395,7 +364,11 @@ Item {
         stdout: StdioCollector {
             onStreamFinished: {
                 let clients = [];
-                try { clients = JSON.parse(text); } catch (e) { return; }
+                try { clients = JSON.parse(text); } catch (e) {}
+                if (!Array.isArray(clients)) {
+                    highlighter.openCancelled();
+                    return;
+                }
                 const activeWs = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : -1;
                 const groups = Logic.groupClients(clients, activeWs);
                 const flat = Logic.flatten(groups);
@@ -408,17 +381,25 @@ Item {
                 root.refreshModules(flat);
                 root.groups = groups;
                 root.flat = flat;
-                root.selected = root.pendingReverseOpen ? flat.length - 1 : Logic.initialSelection(flat);
+                const start = root.pendingReverseOpen ? flat.length - 1 : Logic.initialSelection(flat);
+                root.selected = ((start + root.pendingSteps) % flat.length + flat.length) % flat.length;
                 root.pendingReverseOpen = false;
+                root.pendingSteps = 0;
                 root.heldKeys = {};
                 root.sawKeyEvent = false;
                 root.modsHeld = false;
-                const origin = clients.find(c => c.focusHistoryID === 0);
+                const origin = clients.find(c => c.focusHistoryID === 0 && c.workspace && c.workspace.id === activeWs);
                 highlighter.opened(origin ? origin.address : "", activeWs,
                     Hyprland.focusedMonitor ? Hyprland.focusedMonitor.id : -1);
                 root.open = true;
             }
         }
+    }
+
+    // The plugin can be disabled or reloaded mid-switch: leave the alttab submap and drop pending focus.
+    Component.onDestruction: {
+        focusTimer.stop();
+        if (root.open) Hyprland.dispatch('hl.dsp.submap("reset")');
     }
 
     LazyLoader {

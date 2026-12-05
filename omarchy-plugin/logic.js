@@ -1,27 +1,6 @@
 // Pure logic shared by shell.qml — no Quickshell imports so it stays testable.
 .pragma library
 
-function defaultTheme() {
-    return { background: "#2c2525", border: "#f38d70", text: "#e6d9db" };
-}
-
-// Parse Omarchy colors.toml: background / accent / foreground, last occurrence wins.
-function parseTheme(text) {
-    const theme = defaultTheme();
-    if (!text) return theme;
-    for (const line of text.split("\n")) {
-        const eq = line.indexOf("=");
-        if (eq < 0) continue;
-        const key = line.slice(0, eq).trim();
-        const value = line.slice(eq + 1).trim().replace(/^"|"$/g, "");
-        if (!value) continue;
-        if (key === "background") theme.background = value;
-        else if (key === "accent") theme.border = value;
-        else if (key === "foreground") theme.text = value;
-    }
-    return theme;
-}
-
 // Optional modules (modules/<file>) and whether they load by default.
 function moduleList() {
     return [
@@ -35,6 +14,17 @@ function defaultModules() {
     return m;
 }
 
+// Whether alttab.json text is empty or a JSON object, i.e. safe to rewrite key by key.
+function isConfigObject(text) {
+    if (!String(text || "").trim()) return true;
+    try {
+        const data = JSON.parse(text);
+        return !!data && typeof data === "object" && !Array.isArray(data);
+    } catch (e) {
+        return false;
+    }
+}
+
 // Parse ~/.config/omarchy/alttab.json; missing or invalid keys keep defaults.
 function parseConfig(text) {
     const config = { previews: false, highlight: false, bindings: null, fadeOpacity: 80, fadeDuration: 250, modules: defaultModules() };
@@ -42,7 +32,6 @@ function parseConfig(text) {
     try { data = JSON.parse(text); } catch (e) { return config; }
     if (data && typeof data.previews === "boolean") config.previews = data.previews;
     if (data && data.bindings === false) config.bindings = false;
-    if (data && Array.isArray(data.bindings)) config.bindings = data.bindings.map(String);
     if (data && typeof data.highlight === "boolean") config.highlight = data.highlight;
     if (data && typeof data.fadeOpacity === "number" && isFinite(data.fadeOpacity))
         config.fadeOpacity = Math.max(10, Math.min(100, Math.round(data.fadeOpacity)));
@@ -54,29 +43,56 @@ function parseConfig(text) {
     return config;
 }
 
-// The binds alttab-bindings.lua sets, by Hyprland modmask (SHIFT 1, ALT 8, SUPER 64).
-const BIND_COMBOS = { 8: "ALT + TAB", 64: "SUPER + TAB", 9: "ALT + SHIFT + TAB", 65: "SUPER + SHIFT + TAB" };
-
-// Existing binds (from `hyprctl -j binds`) that alttab-bindings.lua would remove:
-// `hl.unbind` drops a chord from every submap, not only the global one.
-function bindConflicts(binds) {
-    const out = [];
-    for (const b of binds || []) {
-        if (!b || String(b.key).toUpperCase() !== "TAB") continue;
-        const description = String(b.description || "");
-        if (description.indexOf("Alt-Tab switcher") === 0) continue;
-        const combo = BIND_COMBOS[b.modmask];
-        if (!combo) continue;
-        const where = b.submap ? combo + " in submap " + b.submap : combo;
-        out.push(description ? where + " (" + description + ")" : where);
-    }
-    return out;
+// Whether `hyprctl -j binds` holds the switcher binds set by alttab-bindings.lua.
+function ownBindsPresent(binds) {
+    return Array.isArray(binds) && binds.some(b => b && String(b.key).toUpperCase() === "TAB"
+        && String(b.description || "").indexOf("Alt-Tab switcher") === 0);
 }
 
-// Whether the conflict list the user approved covers every current conflict.
-function bindsApproved(bindings, conflicts) {
-    if (!Array.isArray(bindings)) return !conflicts.length;
-    return conflicts.every(c => bindings.indexOf(c) >= 0);
+// Whether a name set by a window (class, program) is a plain icon theme name, never a path or URL.
+function isThemeIconName(name) {
+    const text = String(name || "");
+    return /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/.test(text) && text.indexOf("..") < 0;
+}
+
+// An icon theme name from a desktop entry (Wine's may hold spaces): never a path, URL or scheme.
+function isDesktopIconName(name) {
+    const text = String(name || "");
+    return text.length > 0 && text.length <= 255 && !/[\/:\x00-\x1f\x7f-\x9f]/.test(text)
+        && text.indexOf("..") < 0;
+}
+
+// Hyprland window address, the only shape interpolated into dispatched Lua.
+function isWindowAddr(addr) {
+    return /^0x[0-9a-fA-F]+$/.test(String(addr));
+}
+
+// An absolute icon path from a desktop entry that is safe to hand to the image loader.
+function isSafeIconPath(path) {
+    const text = String(path || "");
+    if (text.length > 1024 || text[0] !== "/" || /[\x00-\x1f\x7f-\x9f]/.test(text)) return false;
+    if (text.split("/").slice(1).some(seg => seg === "" || seg === "." || seg === "..")) return false;
+    return !/^\/(proc|sys|dev|run|var\/run)(\/|$)/.test(text);
+}
+
+// Lua double-quoted literal for any string.
+function luaString(text) {
+    let out = '"';
+    for (const ch of String(text)) {
+        const code = ch.charCodeAt(0);
+        if (ch === "\\" || ch === '"') out += "\\" + ch;
+        else if (code < 32 || code === 127) out += "\\" + String(code).padStart(3, "0");
+        else out += ch;
+    }
+    return out + '"';
+}
+
+// The line that includes alttab-bindings.lua from the Hyprland config; pcall keeps a removed plugin from breaking it.
+function includeLine(file, home) {
+    if (!file) return "";
+    const underHome = !!home && file.indexOf(home + "/") === 0;
+    return "pcall(dofile, " + (underHome ? 'os.getenv("HOME") .. ' + luaString(file.substring(home.length))
+        : luaString(file)) + ")";
 }
 
 // Workspace names are free-form. Plugins that give every monitor its own set
@@ -101,14 +117,19 @@ function shortWorkspaceName(name) {
 // w/h: window size, used for the preview aspect ratio.
 // pid: the window's process, to find the program a terminal window runs.
 // Returns [{ name, entries: [{ cls, title, addr, pid, hidden, fhid, flatIdx, groupIdx, w, h }] }].
+// Recency order of a focusHistoryID: never-focused windows (-1) come last.
+function focusRank(fhid) {
+    return typeof fhid === "number" && fhid >= 0 ? fhid : Number.MAX_SAFE_INTEGER;
+}
+
 function groupClients(clients, activeWsId) {
     const wsOrder = [];
     const wsMap = {};
 
     for (const c of clients) {
-        if (c.pinned || String(c.workspace.name).indexOf("special:") === 0) continue;
+        if (!c || !c.workspace || c.pinned || String(c.workspace.name).indexOf("special:") === 0) continue;
         const wsId = c.workspace.id;
-        if (!(wsId in wsMap)) {
+        if (!Object.prototype.hasOwnProperty.call(wsMap, wsId)) {
             wsOrder.push(wsId);
             wsMap[wsId] = { name: c.workspace.name, clients: [] };
         }
@@ -125,15 +146,11 @@ function groupClients(clients, activeWsId) {
     const groups = [];
     for (const wsId of wsOrder) {
         const ws = wsMap[wsId];
-        ws.clients.sort((a, b) => {
-            const ka = a.focusHistoryID === 0 ? -1 : a.focusHistoryID;
-            const kb = b.focusHistoryID === 0 ? -1 : b.focusHistoryID;
-            return ka - kb;
-        });
+        ws.clients.sort((a, b) => focusRank(a.focusHistoryID) - focusRank(b.focusHistoryID));
         groups.push({
             name: ws.name,
             entries: ws.clients.map(c => ({
-                cls: c.class,
+                cls: String(c.class || ""),
                 title: c.title || "-",
                 addr: c.address,
                 ws: c.workspace ? c.workspace.id : 0,

@@ -64,11 +64,14 @@ PanelWindow {
     Process {
         id: modCheck
         command: ["hyprctl", "eval",
-            'error(tostring(hl.is_key_down("Alt_L") or hl.is_key_down("Alt_R") or hl.is_key_down("Super_L") or hl.is_key_down("Super_R")))']
+            'error("alttab-mods:" .. tostring(hl.is_key_down("Alt_L") or hl.is_key_down("Alt_R") or hl.is_key_down("Super_L") or hl.is_key_down("Super_R")))']
+        // hyprctl eval prints no return value, so the state comes back as an error message;
+        // anything but an explicit "false" (a failed call) keeps the overlay open for the next poll.
         stdout: StdioCollector {
             onStreamFinished: {
                 if (!service.open || service.sawKeyEvent) return;
-                if (!text.trim().endsWith("true"))
+                const m = /alttab-mods:(true|false)/.exec(text);
+                if (m && m[1] === "false")
                     panel.activate();
             }
         }
@@ -185,7 +188,7 @@ PanelWindow {
                 }
 
                 Behavior on contentX {
-                    NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
+                    NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutQuad }
                 }
 
             Row {
@@ -241,6 +244,10 @@ PanelWindow {
                                         required property var modelData
                                         property bool isSelected: service.selected === modelData.flatIdx
                                         onIsSelectedChanged: if (isSelected) strip.reveal(frame.mapToItem(groupsRow, 0, 0).x, frame.width)
+                                        function revealIfSelected() {
+                                            if (isSelected) strip.reveal(frame.mapToItem(groupsRow, 0, 0).x, frame.width);
+                                        }
+                                        Component.onCompleted: if (isSelected) Qt.callLater(revealIfSelected)
                                         readonly property var source: service.toplevelByAddr[modelData.addr.replace(/^0x/, "")] || null
 
                                         width: thumb.width + 24
@@ -280,9 +287,15 @@ PanelWindow {
                                                     visible: hasContent
 
                                                     readonly property bool waiting: captureSource !== null && !hasContent
-                                                    onWaitingChanged: panel.pendingCaptures += waiting ? 1 : -1
-                                                    Component.onCompleted: if (waiting) panel.pendingCaptures++
-                                                    Component.onDestruction: if (waiting) panel.pendingCaptures--
+                                                    property bool counted: false
+                                                    function syncWaiting() {
+                                                        if (waiting === counted) return;
+                                                        counted = waiting;
+                                                        panel.pendingCaptures += waiting ? 1 : -1;
+                                                    }
+                                                    onWaitingChanged: syncWaiting()
+                                                    Component.onCompleted: syncWaiting()
+                                                    Component.onDestruction: if (counted) panel.pendingCaptures--
                                                 }
                                             }
 
@@ -379,9 +392,10 @@ PanelWindow {
                 width: Math.min(strip.width, 600)
                 height: topPadding + 22
                 maximumLineCount: 1
-                text: service.flat.length
-                    ? service.flat[service.selected].cls + "  —  " + service.flat[service.selected].title
-                    : ""
+                text: {
+                    const cur = service.flat[service.selected];
+                    return cur ? cur.cls + "  —  " + cur.title : "";
+                }
                 textFormat: Text.PlainText
                 color: Color.foreground
                 elide: Text.ElideRight

@@ -27,7 +27,7 @@ no socket, no autostart to manage.
 omarchy plugin add https://github.com/c4software/hyprland-alttab --enable
 ```
 
-Nothing else to set up: the keybindings are registered by the plugin (see
+Then include the keybindings from your Hyprland config, once (see
 [Keybindings](#keybindings)).
 
 For local development, link a working copy instead:
@@ -38,28 +38,29 @@ omarchy plugin enable vbrosseau.alttab
 ```
 
 Plugin code changes reload automatically
-(`omarchy-shell shell rescanPlugins` to force).
+(`omarchy-shell shell reloadPlugins` to force).
 
 ## Keybindings
 
-The plugin evaluates [`alttab-bindings.lua`](alttab-bindings.lua) through
-`hyprctl eval` when its `"Alt-Tab switcher"` binds are missing: at startup and
-after each `configreloaded` event, since evaluated binds don't survive a
-reload. If any of its four key combinations is already bound and `bindings`
-doesn't already approve them, it registers nothing and asks, through a
-notification listing those binds, whether to replace them. Replacing saves that
-exact list as `bindings`; if the binds it would replace change later, it asks
-again. Keeping them saves `false`. Disabling the plugin (or setting `"bindings": false`) runs
-`hyprctl reload` to restore the binds from your config. If the binds still
-can't be found after evaluating the file, it shows a notification (clicking it
-opens this README). The shortcut shows up in `hyprctl globalshortcuts`.
-
-A config that still includes the file (earlier versions) keeps working: the
-binds are found and the plugin registers nothing. The line can be removed:
+The keybindings live in [`alttab-bindings.lua`](alttab-bindings.lua): it
+unbinds `ALT + TAB`, `SUPER + TAB`, `ALT + SHIFT + TAB` and
+`SUPER + SHIFT + TAB` (Omarchy binds them to window cycling and next/previous
+workspace; `hl.unbind` removes a combination from every submap), binds them to
+the switcher, defines the `alttab` submap the overlay enters while open, and
+adds a layer rule. The plugin never binds or unbinds anything itself: add this
+line at the end of `~/.config/hypr/hyprland.lua`, then reload Hyprland:
 
 ```lua
-dofile(os.getenv("HOME") .. "/.config/omarchy/plugins/vbrosseau.alttab/omarchy-plugin/alttab-bindings.lua")
+pcall(dofile, os.getenv("HOME") .. "/.config/omarchy/plugins/vbrosseau.alttab/omarchy-plugin/alttab-bindings.lua")
 ```
+
+While the `"Alt-Tab switcher"` binds are missing (at startup and after each
+`configreloaded` event), the plugin shows a notification, once per session,
+whose **Copy include line** button copies this line with the plugin's actual
+path. `pcall` keeps the config valid once the plugin is removed: the file is
+gone, nothing is unbound, and Omarchy's binds come back at the next reload. While the plugin is
+disabled but still installed, the binds stay and do nothing; remove the line
+to get Omarchy's back.
 
 ## Manual test
 
@@ -78,10 +79,8 @@ Optional `~/.config/omarchy/alttab.json`, picked up live:
 - `previews` (default `false`): `true` shows window previews instead of app
   icons; `false` (or deleting the file) goes back to icons. Pressing `P`
   while the overlay is open toggles it and saves the choice to this file.
-- `bindings` (unset by default: ask before replacing existing binds): the
-  list of binds already approved for replacement (written by the
-  notification), or `false`, which stops the plugin from registering
-  `alttab-bindings.lua`, for those who bind `hl.dsp.global("omarchy-alttab:next")`
+- `bindings` (unset by default): `false` turns off the setup notification,
+  for those who bind `hl.dsp.global("omarchy-alttab:next")`
   and `hl.dsp.global("omarchy-alttab:prev")` themselves (also define the
   `alttab` submap with an `ESCAPE` exit, the overlay enters it while open).
 - `highlight` (default `false`): while the overlay is open, the selected

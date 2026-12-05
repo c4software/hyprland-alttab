@@ -7,8 +7,6 @@ import "logic.js" as Logic
 Item {
     id: root
 
-    property var shell: null
-
     // Omarchy's default coding agent and default terminal, for the icons of
     // agent windows (see iconPathFor).
     property string defaultAgent: ""
@@ -36,19 +34,34 @@ Item {
     // opening: the terminal process runs the agent.
     property var childPrograms: ({})
 
+    // Command waiting for the running ps to finish, from an opening that came while it ran.
+    property var queuedCommand: null
+
     Process {
         id: childProc
         stdout: StdioCollector {
             onStreamFinished: root.childPrograms = Logic.childPrograms(text)
         }
+        onExited: {
+            if (!root.queuedCommand) return;
+            command = root.queuedCommand;
+            root.queuedCommand = null;
+            running = true;
+        }
     }
 
     // Only the children of agent windows' terminals are read.
     function readAgentPrograms(clients) {
-        const pids = clients.filter(c => c.class === "org.omarchy.agent" && c.pid > 0).map(c => c.pid);
+        const pids = clients.filter(c => c.class === "org.omarchy.agent" && Number.isInteger(c.pid) && c.pid > 0).map(c => c.pid);
         root.childPrograms = ({});
+        root.queuedCommand = null;
         if (!pids.length) return;
-        childProc.command = ["ps", "--ppid", pids.join(","), "-o", "ppid=,args="];
+        const command = ["ps", "--ppid", pids.join(","), "-o", "ppid=,args="];
+        if (childProc.running) {
+            root.queuedCommand = command;
+            return;
+        }
+        childProc.command = command;
         childProc.running = true;
     }
 
@@ -73,17 +86,18 @@ Item {
         return false;
     }
 
-    // Returns "" when nothing resolves (e.g. the configured icon theme is missing).
-    // Qt's icon cache never re-scans, so apps installed after the shell started
-    // fall back to the shell's appLibrary, which keeps a live on-disk index.
+    // Icon of a desktop entry: a theme name or an absolute path. Returns "" when
+    // nothing resolves (e.g. the configured icon theme is missing).
     function resolveIcon(name) {
         if (!name) return "";
-        if (name.startsWith("/")) return "file://" + name;
-        const p = Quickshell.iconPath(name, true);
-        if (p) return p;
-        const lib = root.shell ? root.shell.appLibrary : null;
-        const found = lib ? lib.iconSource(name) : "";
-        return found && found !== Quickshell.iconPath("application-x-executable", true) ? found : "";
+        if (name.startsWith("/"))
+            return Logic.isSafeIconPath(name) ? "file://" + name.split("/").map(encodeURIComponent).join("/") : "";
+        return Logic.isDesktopIconName(name) ? Quickshell.iconPath(name, true) || "" : "";
+    }
+
+    // A name taken from a window (class, program): only a bare theme name may reach the loader.
+    function resolveThemeName(name) {
+        return Logic.isThemeIconName(name) ? resolveIcon(name) : "";
     }
 
     // Icon cascade: desktop entry by id variants → StartupWMClass scan →
@@ -115,9 +129,9 @@ Item {
         // omarchy-agent gives every agent the same class.
         if (cls === "org.omarchy.agent") {
             for (const name of [Logic.windowProgram(root.childPrograms, pid), root.defaultAgent]) {
-                if (!name || name.includes("/")) continue;
+                if (!name) continue;
                 const e = Logic.programEntry(name, entries);
-                const p = e ? resolveIcon(e.icon) : resolveIcon(name);
+                const p = e ? resolveIcon(e.icon) : resolveThemeName(name);
                 if (p) return p;
             }
             const terminal = root.defaultTerminal ? DesktopEntries.byId(root.defaultTerminal) : null;
@@ -152,10 +166,8 @@ Item {
             }
             if (best) return best;
         }
-        // The class is set by the app: only a bare theme name may reach the loader.
         for (const v of [cls, clsLower, cls.split("-")[0], cls.split(".").pop()]) {
-            if (v.includes("/")) continue;
-            const p = resolveIcon(v);
+            const p = resolveThemeName(v);
             if (p) return p;
         }
         return resolveIcon("application-x-executable");

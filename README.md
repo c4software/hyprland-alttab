@@ -39,31 +39,23 @@ ln -sfn "$PWD/hyprland-alttab" ~/.config/omarchy/plugins/vbrosseau.alttab
 omarchy plugin enable vbrosseau.alttab
 ```
 
-That's it: the plugin registers its keybindings in Hyprland itself, at
-startup and again after every `hyprctl reload`, by evaluating
-[`omarchy-plugin/alttab-bindings.lua`](omarchy-plugin/alttab-bindings.lua). That
-file holds the four binds (`ALT`/`SUPER`+`TAB` and their `Shift` variants), the
-`alttab` submap the overlay switches to while open, and the layer rule. Your
-configuration files are left untouched; disabling the plugin reloads Hyprland,
-which restores your previous binds.
-
-`ALT+TAB`, `SUPER+TAB` and their `Shift` variants are usually already bound
-(Omarchy's window-cycling and next/previous workspace binds). When they are,
-the plugin registers nothing and asks first, with a notification listing the
-binds it would replace, in every submap (Hyprland's unbind removes a chord
-from all of them): **Replace** saves `"bindings": true` to
-`~/.config/omarchy/alttab.json`, **Keep mine** saves `"bindings": false` (see
-[Configuration](omarchy-plugin/README.md#configuration)).
-
-If you installed an earlier version, your config may already include the file:
+Then include the keybindings once, at the end of `~/.config/hypr/hyprland.lua`,
+and `hyprctl reload`:
 
 ```lua
-dofile(os.getenv("HOME") .. "/.config/omarchy/plugins/vbrosseau.alttab/omarchy-plugin/alttab-bindings.lua")
+pcall(dofile, os.getenv("HOME") .. "/.config/omarchy/plugins/vbrosseau.alttab/omarchy-plugin/alttab-bindings.lua")
 ```
 
-It keeps working: the plugin sees the binds (by their `"Alt-Tab switcher"`
-description) and registers nothing more. You can remove the line and
-`hyprctl reload`; the plugin then takes over.
+[`omarchy-plugin/alttab-bindings.lua`](omarchy-plugin/alttab-bindings.lua)
+replaces `ALT`/`SUPER`+`TAB` and their `Shift` variants (Omarchy's window
+cycling and next/previous workspace binds, in every submap), and defines the
+`alttab` submap the overlay switches to while open and a layer rule. The
+plugin itself never binds, unbinds or edits anything: while the binds are
+missing, it shows a notification whose **Copy include line** button copies
+this line. `pcall` keeps the config valid after the plugin is removed, and
+Omarchy's binds come back at the next `hyprctl reload`. While the plugin is
+disabled but still installed, the four combinations do nothing: remove the
+line and reload to get Omarchy's binds back.
 
 The shortcut must appear in `hyprctl globalshortcuts`. Manual trigger for testing:
 
@@ -118,10 +110,10 @@ See [`omarchy-plugin/README.md`](omarchy-plugin/README.md) for details.
 
 ### Uninstall
 
-If your Hyprland config still includes `alttab-bindings.lua` (earlier
-versions), first remove that `dofile` line (or the binds and layer rule, if you
-pasted them by hand) and `hyprctl reload` — once the plugin is removed, the
-`dofile` target no longer exists and Hyprland reports a config error. Then:
+The include line can stay: once the plugin is removed, `pcall` skips the
+missing file and Omarchy's binds come back at the next `hyprctl reload`
+(remove the line to tidy up; a plain `dofile` line from earlier versions must
+be removed first, or Hyprland reports a config error). Then:
 
 ```bash
 omarchy plugin remove vbrosseau.alttab --yes
